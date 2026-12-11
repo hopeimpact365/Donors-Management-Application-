@@ -194,3 +194,155 @@ def test_admin_can_create_donor_and_dashboard_stats_are_empty(client):
     assert stats.status_code == 200
     assert stats.json()["verified_monetary_total"] == "0.00"
     assert stats.json()["monetary_donation_count"] == 0
+
+
+def test_registration_allows_passwords_above_five_characters(client):
+    too_short = client.post(
+        "/api/auth/register",
+        json={
+            "email": "short@example.com",
+            "full_name": "Short Password",
+            "password": "Abc12",
+        },
+    )
+    assert too_short.status_code == 422
+
+    accepted = client.post(
+        "/api/auth/register",
+        json={
+            "email": "sixchar@example.com",
+            "full_name": "Six Char Donor",
+            "password": "Abc123",
+        },
+    )
+    assert accepted.status_code == 201
+
+
+def test_hopepay_gateway_tribute_receipt_causes_experiences_and_inquiry(client):
+    today_iso = datetime.now(timezone.utc).date().isoformat()
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "email": "celebrant@example.com",
+            "full_name": "Aarav Patil",
+            "password": "DonorPass1",
+            "phone": "+91 9876543210",
+            "date_of_birth": today_iso,
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    # Birthday notification automatically issued on registration/login for today's DOB
+    notifs = client.get("/api/notifications", headers=headers)
+    assert notifs.status_code == 200
+    assert any(n["category"] == "Birthday" for n in notifs.json())
+
+    # Browse causes & submit a community need suggestion (user-side flow)
+    causes_res = client.get("/api/causes")
+    assert causes_res.status_code == 200
+    assert len(causes_res.json()) >= 1
+    first_cause_id = causes_res.json()[0]["id"]
+    first_cause_title = causes_res.json()[0]["title"]
+
+    sugg_res = client.post(
+        "/api/cause-discussions",
+        headers=headers,
+        json={
+            "cause_id": first_cause_id,
+            "topic": "Community Need: Rural Girls Study Lamps",
+            "message": "Students in nearby villages need solar lamps for evening study.",
+        },
+    )
+    assert sugg_res.status_code == 201
+    discussions = client.get(f"/api/cause-discussions?cause_id={first_cause_id}", headers=headers)
+    assert discussions.status_code == 200
+    assert len(discussions.json()) == 1
+
+    # Donate with special occasion tribute via built-in HopePay gateway
+    don_res = client.post(
+        "/api/donations",
+        headers=headers,
+        json={
+            "amount": "1500.00",
+            "cause": first_cause_title,
+            "frequency": "one_time",
+            "occasion_type": "Birthday",
+            "honouree_name": "Self Birthday Gift",
+            "dedication_message": "Celebrating with students",
+        },
+    )
+    assert don_res.status_code == 201
+    donation_id = don_res.json()["id"]
+
+    gw_order = client.post(f"/api/donations/{donation_id}/gateway-checkout", headers=headers)
+    assert gw_order.status_code == 201
+    assert gw_order.json()["upi_intent_url"].startswith("upi://pay?")
+
+    confirmed = client.post(
+        f"/api/donations/{donation_id}/gateway-confirm",
+        headers=headers,
+        json={"payment_method": "upi", "payer_reference": "aarav@okicici"},
+    )
+    assert confirmed.status_code == 200
+    assert confirmed.json()["status"] == "succeeded"
+    receipt_id = confirmed.json()["receipt_id"]
+    assert receipt_id is not None
+
+    receipt_html = client.get(f"/api/receipts/{receipt_id}/document", headers=headers)
+    assert receipt_html.status_code == 200
+    assert "Gadhinglaj" in receipt_html.text
+    assert "Self Birthday Gift" in receipt_html.text
+
+    logs = client.get("/api/notification-logs", headers=headers)
+    assert logs.status_code == 200
+    channels = {row["channel"] for row in logs.json()}
+    assert {"email", "whatsapp"}.issubset(channels)
+
+    # Customizable material donation
+    mat_res = client.post(
+        "/api/material-donations",
+        headers=headers,
+        json={
+            "category": "Custom Sports Equipment",
+            "is_custom_item": True,
+            "item_name": "Cricket & Football Kits",
+            "quantity": 6,
+            "unit": "kits",
+            "condition": "New",
+            "estimated_value": "4500.00",
+            "pickup_method": "dropoff",
+            "address": "Nehru Chowk, Gadhinglaj, Maharashtra 416502",
+        },
+    )
+    assert mat_res.status_code == 201
+    assert mat_res.json()["is_custom_item"] is True
+
+    # Donor experience & contact inquiry with custom category
+    exp_res = client.post(
+        "/api/experiences",
+        headers=headers,
+        json={
+            "cause_title": "Rural Girls Coding Lab",
+            "title": "Meaningful birthday celebration",
+            "story": "Donating through Hope Foundation was transparent and seamless.",
+            "rating": 5,
+        },
+    )
+    assert exp_res.status_code == 201
+
+    inq_res = client.post(
+        "/api/inquiries",
+        headers=headers,
+        json={
+            "name": "Aarav Patil",
+            "email": "celebrant@example.com",
+            "category": "Custom / Other (Specify)",
+            "custom_category": "School Infrastructure Partnership",
+            "subject": "Sponsoring classroom furniture",
+            "message": "We would like to visit Gadhinglaj center next week to coordinate desks.",
+        },
+    )
+    assert inq_res.status_code == 201
+    assert inq_res.json()["category"] == "Custom: School Infrastructure Partnership"
+    assert inq_res.json()["ticket_number"].startswith("INQ-")

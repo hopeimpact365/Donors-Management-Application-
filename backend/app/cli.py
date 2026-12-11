@@ -14,10 +14,10 @@ def create_admin(email: str, full_name: str) -> None:
         email = str(TypeAdapter(EmailStr).validate_python(email)).lower()
     except ValidationError as exc:
         raise SystemExit("Enter a valid administrator email address.") from exc
-    password = getpass("Admin password (12+ characters): ")
+    password = getpass("Admin password (6+ characters): ")
     confirmation = getpass("Confirm admin password: ")
-    if len(password) < 12:
-        raise SystemExit("Admin password must contain at least 12 characters.")
+    if len(password) < 6:
+        raise SystemExit("Admin password must contain at least 6 characters.")
     if password != confirmation:
         raise SystemExit("Passwords do not match.")
 

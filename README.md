@@ -1,23 +1,57 @@
 # Hope Foundation Donor Portal
 
-The original donor portal UI is preserved. Registration and login use the FastAPI donor API. The donation wizard is restored to the original prototype simulation; it does not initiate a real payment or write donations to the backend. The remaining legacy dashboard and donor-management screens are not fully API-connected.
+PostgreSQL-backed donor portal for **Hope Foundation** (`hopefoundationgad@gmail.com` · `+91 9307205030` · `ourhopefoundation.com`).
 
-## Development
+## Key Features
 
-```bash
-npm install
-npm run dev
-npm run build
+- **Bottle Green UI:** Built with React 19, TypeScript, Tailwind CSS v4, Recharts, and Lucide icons.
+- **Donor Registration, Profiles & Birthday Wishes:** Collects birthday, anniversary, address, PAN (optional), and notification preferences; automatically triggers birthday wish notifications and emails on the donor's birthday.
+- **Monetary & Material Donations:**
+  - Monetary checkout supports **UPI QR / Intent, Card, and NetBanking** via the built-in HopePay Gateway (or **Razorpay Checkout** automatically when `RAZORPAY_KEY_ID` / `RAZORPAY_KEY_SECRET` are set in `.env`).
+  - **Special Occasion & Tribute Dedications** for birthdays, anniversaries, in honour of, or in memory of loved ones on both monetary and material donations.
+  - **Material / In-Kind Donations** with NGO supply presets plus a **fully customizable item, category, unit, condition, pickup/drop-off, and estimated value** workflow.
+- **Automated Organization-Side Email & WhatsApp Confirmations + Receipts:**
+  - When a monetary payment or material contribution is received, Hope Foundation automatically logs and dispatches an **Official Email Receipt** (via `SMTP_*`) and **WhatsApp Confirmation** (via Meta WhatsApp Cloud API or Twilio WhatsApp when configured in `.env`).
+  - Printable Bottle-Green official receipts feature the original Hope Foundation logo and registered office details.
+- **Causes & Community Suggestions:** Browse active causes with category filters and search, and submit **Community Need Suggestions** to Hope Foundation's programme team.
+- **Impact, Field Reports & Donor Experiences:** Live PostgreSQL contribution analytics, fund allocation breakdown, field reports, and community donor story sharing.
+- **Database-Backed Communication Hub:** Notifications, email/WhatsApp delivery logs, community suggestions, and a PostgreSQL-backed **Contact NGO** inquiry form with custom categories and `INQ-...` ticket numbers.
+
+## How to Change the Payment QR Scanner / Barcode
+
+You can customize the UPI scanner shown during checkout in two ways from the backend:
+
+1. **Change the UPI ID (dynamic QR):** Update `NGO_UPI_VPA=your-upi@bank` in `.env` (or `ngo_upi_vpa` in `backend/app/settings.py`). The checkout QR code automatically regenerates for your UPI ID.
+2. **Use your own bank/UPI scanner image:** Save your scanner image as `public/assets/payment-qr.png` (or `.jpg`/`.jpeg`/`.webp`), **or** set `NGO_QR_IMAGE_URL=...` in `.env`. `GET /api/payments/config` automatically serves that scanner image instead of generating a QR code.
+
+## Run the Whole Application at Once (Windows PowerShell)
+
+Make sure PostgreSQL is running on port `5432`, then run:
+
+```powershell
+Set-Location "C:\Users\Amannat\Downloads\donorapplicationfinal"; Start-Process -FilePath ".\.venv\Scripts\python.exe" -ArgumentList "-m", "uvicorn", "app.main:app", "--app-dir", "backend", "--reload", "--host", "127.0.0.1", "--port", "8001"; npm.cmd run dev
 ```
 
-In Figma Make, the development server is started and supervised automatically.
+Open:
+- **Donor Portal (Frontend):** http://localhost:8443/
+- **Backend API Docs:** http://127.0.0.1:8001/docs
+- **Health Check:** http://127.0.0.1:8001/api/health
 
-## Frontend configuration
+## First-Time Setup & Migrations
 
-The frontend uses `VITE_API_BASE_URL` to select the backend API and defaults to `http://localhost:8001`. Put the variable in the Vite environment before starting the dev server if your API runs elsewhere. Authentication tokens are kept for the current browser session. Razorpay checkout is not connected to the frontend; donations use the original clearly labelled prototype simulation.
+```powershell
+Set-Location "C:\Users\Amannat\Downloads\donorapplicationfinal"
+npm.cmd install
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+.\.venv\Scripts\python.exe -m alembic -c backend\alembic.ini upgrade head
+```
 
-The existing UI is supplied as compiled assets, so a small Vite plugin applies targeted, checked transformations to the original bundles at development and build time. It does not replace or redesign the portal.
+## Verification Commands
 
-## Backend
+```powershell
+.\.venv\Scripts\python.exe -m pytest backend\tests -q
+.\node_modules\.bin\tsc.cmd --noEmit
+npm.cmd run build
+```
 
-The PostgreSQL-backed FastAPI service, setup and pgAdmin instructions, environment configuration, migrations, administrator bootstrap, API documentation, and tests are described in [`backend/README.md`](./backend/README.md).
+See [`backend/README.md`](./backend/README.md) for administrator bootstrap (`create-admin`), database schema details, and API endpoint documentation.

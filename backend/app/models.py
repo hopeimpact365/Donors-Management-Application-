@@ -1,11 +1,12 @@
 import enum
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
+    Date,
     DateTime,
     Enum,
     ForeignKey,
@@ -60,6 +61,15 @@ class Donor(Base):
     password_hash: Mapped[str] = mapped_column(String(512), nullable=False)
     phone: Mapped[str | None] = mapped_column(String(32))
     address: Mapped[str | None] = mapped_column(String(500))
+    date_of_birth: Mapped[date | None] = mapped_column(Date)
+    anniversary_date: Mapped[date | None] = mapped_column(Date)
+    city: Mapped[str | None] = mapped_column(String(120))
+    state: Mapped[str | None] = mapped_column(String(120))
+    postal_code: Mapped[str | None] = mapped_column(String(20))
+    country: Mapped[str] = mapped_column(String(100), default="India", nullable=False)
+    pan_number: Mapped[str | None] = mapped_column(String(20))
+    preferences_json: Mapped[str | None] = mapped_column(Text)
+    last_birthday_wish_year: Mapped[int | None] = mapped_column(Integer)
     is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
@@ -69,6 +79,7 @@ class Donor(Base):
 
     donations: Mapped[list["Donation"]] = relationship(back_populates="donor")
     material_donations: Mapped[list["MaterialDonation"]] = relationship(back_populates="donor")
+    notifications: Mapped[list["DonorNotification"]] = relationship(back_populates="donor")
 
 
 class Donation(Base):
@@ -88,6 +99,12 @@ class Donation(Base):
     cause: Mapped[str] = mapped_column(String(160), nullable=False)
     note: Mapped[str | None] = mapped_column(String(1000))
     is_anonymous: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    frequency: Mapped[str] = mapped_column(String(32), default="one_time", nullable=False)
+    payment_method: Mapped[str | None] = mapped_column(String(40))
+    occasion_type: Mapped[str | None] = mapped_column(String(60))
+    honouree_name: Mapped[str | None] = mapped_column(String(160))
+    occasion_date: Mapped[date | None] = mapped_column(Date)
+    dedication_message: Mapped[str | None] = mapped_column(String(500))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
 
     donor: Mapped[Donor] = relationship(back_populates="donations")
@@ -126,6 +143,8 @@ class Payment(Base):
     status: Mapped[PaymentStatus] = mapped_column(
         Enum(PaymentStatus, name="payment_status"), default=PaymentStatus.created, nullable=False
     )
+    payment_method: Mapped[str | None] = mapped_column(String(40))
+    payer_reference: Mapped[str | None] = mapped_column(String(160))
     gateway_order_id: Mapped[str | None] = mapped_column(String(128), unique=True)
     gateway_payment_id: Mapped[str | None] = mapped_column(String(128))
     idempotency_key: Mapped[str | None] = mapped_column(String(128))
@@ -148,16 +167,23 @@ class MaterialDonation(Base):
     donor_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey("donors.id", ondelete="RESTRICT"), nullable=False, index=True
     )
+    category: Mapped[str] = mapped_column(String(100), default="General Supplies", nullable=False)
+    is_custom_item: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     item_name: Mapped[str] = mapped_column(String(160), nullable=False)
     description: Mapped[str | None] = mapped_column(String(1000))
     quantity: Mapped[int] = mapped_column(Integer, nullable=False)
     unit: Mapped[str] = mapped_column(String(40), nullable=False)
+    condition: Mapped[str] = mapped_column(String(40), default="New", nullable=False)
+    estimated_value: Mapped[Decimal | None] = mapped_column(Numeric(12, 2))
     pickup_method: Mapped[PickupMethod] = mapped_column(
         Enum(PickupMethod, name="pickup_method"), nullable=False
     )
     address: Mapped[str] = mapped_column(String(500), nullable=False)
     preferred_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    occasion_type: Mapped[str | None] = mapped_column(String(60))
+    honouree_name: Mapped[str | None] = mapped_column(String(160))
+    dedication_message: Mapped[str | None] = mapped_column(String(500))
     status: Mapped[MaterialStatus] = mapped_column(
         Enum(MaterialStatus, name="material_status"),
         default=MaterialStatus.pending_approval,
@@ -202,3 +228,116 @@ class Receipt(Base):
     donation: Mapped[Donation | None] = relationship(back_populates="receipt")
     material_donation: Mapped[MaterialDonation | None] = relationship(back_populates="receipt")
     donor: Mapped[Donor] = relationship()
+
+
+class Cause(Base):
+    __tablename__ = "causes"
+    __table_args__ = (Index("ix_causes_category", "category"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    slug: Mapped[str] = mapped_column(String(120), unique=True, nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    category: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str] = mapped_column(String(1200), nullable=False)
+    impact_summary: Mapped[str] = mapped_column(String(300), nullable=False)
+    location: Mapped[str] = mapped_column(String(160), default="Gadhinglaj, Maharashtra", nullable=False)
+    goal_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("500000.00"), nullable=False)
+    base_raised_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    image_url: Mapped[str | None] = mapped_column(String(500))
+    is_community_proposed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    status: Mapped[str] = mapped_column(String(40), default="active", nullable=False)
+    created_by_donor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("donors.id", ondelete="SET NULL")
+    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class CauseDiscussion(Base):
+    __tablename__ = "cause_discussions"
+    __table_args__ = (Index("ix_cause_discussions_donor_created", "donor_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    cause_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("causes.id", ondelete="CASCADE"), index=True
+    )
+    donor_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("donors.id", ondelete="CASCADE"), nullable=False
+    )
+    sender_role: Mapped[str] = mapped_column(String(20), default="donor", nullable=False)
+    sender_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    topic: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(String(2000), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class DonorExperience(Base):
+    __tablename__ = "donor_experiences"
+    __table_args__ = (Index("ix_donor_experiences_created", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    donor_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("donors.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    donor_name: Mapped[str] = mapped_column(String(160), nullable=False)
+    cause_title: Mapped[str] = mapped_column(String(160), nullable=False)
+    title: Mapped[str] = mapped_column(String(160), nullable=False)
+    story: Mapped[str] = mapped_column(String(2000), nullable=False)
+    rating: Mapped[int] = mapped_column(Integer, default=5, nullable=False)
+    is_anonymous: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class DonorNotification(Base):
+    __tablename__ = "donor_notifications"
+    __table_args__ = (Index("ix_donor_notifications_donor_created", "donor_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    donor_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("donors.id", ondelete="CASCADE"), nullable=False
+    )
+    category: Mapped[str] = mapped_column(String(60), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    body: Mapped[str] = mapped_column(String(1000), nullable=False)
+    link: Mapped[str] = mapped_column(String(300), default="/dashboard", nullable=False)
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+    donor: Mapped[Donor] = relationship(back_populates="notifications")
+
+
+class ContactInquiry(Base):
+    __tablename__ = "contact_inquiries"
+    __table_args__ = (Index("ix_contact_inquiries_created", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    ticket_number: Mapped[str] = mapped_column(String(40), unique=True, nullable=False)
+    donor_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("donors.id", ondelete="SET NULL"), index=True
+    )
+    name: Mapped[str] = mapped_column(String(160), nullable=False)
+    email: Mapped[str] = mapped_column(String(320), nullable=False)
+    phone: Mapped[str | None] = mapped_column(String(32))
+    category: Mapped[str] = mapped_column(String(100), nullable=False)
+    subject: Mapped[str] = mapped_column(String(200), nullable=False)
+    message: Mapped[str] = mapped_column(String(2500), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), default="received", nullable=False)
+    ngo_reply: Mapped[str | None] = mapped_column(String(2000))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
+
+
+class NotificationLog(Base):
+    __tablename__ = "notification_logs"
+    __table_args__ = (Index("ix_notification_logs_donor_created", "donor_id", "created_at"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    donor_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("donors.id", ondelete="CASCADE"), nullable=False
+    )
+    channel: Mapped[str] = mapped_column(String(20), nullable=False)
+    event_type: Mapped[str] = mapped_column(String(60), nullable=False)
+    recipient: Mapped[str] = mapped_column(String(320), nullable=False)
+    subject: Mapped[str] = mapped_column(String(250), nullable=False)
+    status: Mapped[str] = mapped_column(String(40), nullable=False)
+    detail: Mapped[str] = mapped_column(String(500), nullable=False)
+    reference_id: Mapped[str | None] = mapped_column(String(80))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now, nullable=False)
